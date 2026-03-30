@@ -1,0 +1,55 @@
+version: '3.8'
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: finops-postgres1
+    environment:
+      POSTGRES_DB: finops_checkpoints
+      POSTGRES_USER: finops_user
+      POSTGRES_PASSWORD: finops_secure_password_123
+      POSTGRES_INITDB_ARGS: "-E UTF8"
+    ports:
+      - "5432:5432"
+    volumes:
+      - finops_postgres_data:/var/lib/postgresql/data
+      - ./postgres-init:/docker-entrypoint-initdb.d
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U finops_user -d finops_checkpoints"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+    networks:
+      - finops-network
+  security-mcp:
+    image: securitymcp:latest
+    container_name: finops-security-mcp-server
+    privileged: true
+    # network_mode: host
+    environment:
+      - HEXSTRIKE_PORT=8888
+      - HEXSTRIKE_HOST=0.0.0.0
+      - PYTHONPATH=/app
+      - FASTMCP_HOST=0.0.0.0
+      - FASTMCP_PORT=8000
+    ports:
+      - "8001:8000"
+      - "8888:8888"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "curl -I http://localhost:8000/mcp | grep '405'"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    networks:
+      - finops-network
+
+volumes:
+  finops_postgres_data:
+    driver: local
+
+networks:
+  finops-network:
+    driver: bridge
