@@ -5,9 +5,11 @@ from __future__ import annotations
 import logging
 from typing import Any, Optional
 
-from langchain_openai import ChatOpenAI
 import os
+
 from dotenv import load_dotenv
+from langchain_google_genai import ChatGoogleGenerativeAI
+
 load_dotenv()
 
 logger = logging.getLogger(__name__)
@@ -20,12 +22,12 @@ def _get_title_llm() -> Any:
     global _title_llm
     if _title_llm is None:
         try:
-            _title_llm = ChatOpenAI(
-                model="gpt-4o-mini",
+            _title_llm = ChatGoogleGenerativeAI(
+                model="gemini-2.5-flash-lite",
                 temperature=0.3,
-                api_key=os.environ.get("OPENAI_API_KEY"),
+                google_api_key=os.environ.get("GOOGLE_API_KEY"),
             )
-            logger.info("Title generation LLM initialized")
+            logger.info("Title generation LLM initialized (Gemini)")
         except Exception as e:
             logger.warning(f"Failed to initialize title LLM: {e}. Titles will use fallback.")
     return _title_llm

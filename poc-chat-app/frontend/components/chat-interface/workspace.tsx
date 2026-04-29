@@ -27,8 +27,8 @@ export function Workspace() {
       {threadId ? (
         <CopilotKit
           key={threadId}
-          runtimeUrl="http://localhost:8000/copilotkit"
-          agent="chat_agent"
+          runtimeUrl="/api/copilotkit"
+          agent="supervisor"
           threadId={threadId}
         >
           <div className="flex-1 flex flex-col overflow-hidden">

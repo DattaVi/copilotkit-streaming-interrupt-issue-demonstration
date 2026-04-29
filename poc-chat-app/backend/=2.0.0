@@ -1,0 +1,38 @@
+Collecting langgraph-checkpoint-postgres
+  Downloading langgraph_checkpoint_postgres-3.0.5-py3-none-any.whl (42 kB)
+     ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 42.9/42.9 KB 1.7 MB/s eta 0:00:00
+Collecting psycopg-pool>=3.2.0
+  Downloading psycopg_pool-3.3.0-py3-none-any.whl (39 kB)
+Collecting psycopg>=3.2.0
+  Downloading psycopg-3.3.3-py3-none-any.whl (212 kB)
+     ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 212.8/212.8 KB 16.8 MB/s eta 0:00:00
+Requirement already satisfied: orjson>=3.11.5 in ./.venv/lib/python3.11/site-packages (from langgraph-checkpoint-postgres) (3.11.8)
+Requirement already satisfied: langgraph-checkpoint<5.0.0,>=2.1.2 in ./.venv/lib/python3.11/site-packages (from langgraph-checkpoint-postgres) (4.0.1)
+Requirement already satisfied: langchain-core>=0.2.38 in ./.venv/lib/python3.11/site-packages (from langgraph-checkpoint<5.0.0,>=2.1.2->langgraph-checkpoint-postgres) (1.2.23)
+Requirement already satisfied: ormsgpack>=1.12.0 in ./.venv/lib/python3.11/site-packages (from langgraph-checkpoint<5.0.0,>=2.1.2->langgraph-checkpoint-postgres) (1.12.2)
+Requirement already satisfied: typing-extensions>=4.6 in ./.venv/lib/python3.11/site-packages (from psycopg>=3.2.0->langgraph-checkpoint-postgres) (4.15.0)
+Requirement already satisfied: pyyaml<7.0.0,>=5.3.0 in ./.venv/lib/python3.11/site-packages (from langchain-core>=0.2.38->langgraph-checkpoint<5.0.0,>=2.1.2->langgraph-checkpoint-postgres) (6.0.3)
+Requirement already satisfied: langsmith<1.0.0,>=0.3.45 in ./.venv/lib/python3.11/site-packages (from langchain-core>=0.2.38->langgraph-checkpoint<5.0.0,>=2.1.2->langgraph-checkpoint-postgres) (0.7.23)
+Requirement already satisfied: jsonpatch<2.0.0,>=1.33.0 in ./.venv/lib/python3.11/site-packages (from langchain-core>=0.2.38->langgraph-checkpoint<5.0.0,>=2.1.2->langgraph-checkpoint-postgres) (1.33)
+Requirement already satisfied: pydantic<3.0.0,>=2.7.4 in ./.venv/lib/python3.11/site-packages (from langchain-core>=0.2.38->langgraph-checkpoint<5.0.0,>=2.1.2->langgraph-checkpoint-postgres) (2.12.5)
+Requirement already satisfied: uuid-utils<1.0,>=0.12.0 in ./.venv/lib/python3.11/site-packages (from langchain-core>=0.2.38->langgraph-checkpoint<5.0.0,>=2.1.2->langgraph-checkpoint-postgres) (0.14.1)
+Requirement already satisfied: packaging>=23.2.0 in ./.venv/lib/python3.11/site-packages (from langchain-core>=0.2.38->langgraph-checkpoint<5.0.0,>=2.1.2->langgraph-checkpoint-postgres) (26.0)
+Requirement already satisfied: tenacity!=8.4.0,<10.0.0,>=8.1.0 in ./.venv/lib/python3.11/site-packages (from langchain-core>=0.2.38->langgraph-checkpoint<5.0.0,>=2.1.2->langgraph-checkpoint-postgres) (9.1.4)
+Requirement already satisfied: jsonpointer>=1.9 in ./.venv/lib/python3.11/site-packages (from jsonpatch<2.0.0,>=1.33.0->langchain-core>=0.2.38->langgraph-checkpoint<5.0.0,>=2.1.2->langgraph-checkpoint-postgres) (3.1.1)
+Requirement already satisfied: requests>=2.0.0 in ./.venv/lib/python3.11/site-packages (from langsmith<1.0.0,>=0.3.45->langchain-core>=0.2.38->langgraph-checkpoint<5.0.0,>=2.1.2->langgraph-checkpoint-postgres) (2.33.1)
+Requirement already satisfied: xxhash>=3.0.0 in ./.venv/lib/python3.11/site-packages (from langsmith<1.0.0,>=0.3.45->langchain-core>=0.2.38->langgraph-checkpoint<5.0.0,>=2.1.2->langgraph-checkpoint-postgres) (3.6.0)
+Requirement already satisfied: httpx<1,>=0.23.0 in ./.venv/lib/python3.11/site-packages (from langsmith<1.0.0,>=0.3.45->langchain-core>=0.2.38->langgraph-checkpoint<5.0.0,>=2.1.2->langgraph-checkpoint-postgres) (0.28.1)
+Requirement already satisfied: requests-toolbelt>=1.0.0 in ./.venv/lib/python3.11/site-packages (from langsmith<1.0.0,>=0.3.45->langchain-core>=0.2.38->langgraph-checkpoint<5.0.0,>=2.1.2->langgraph-checkpoint-postgres) (1.0.0)
+Requirement already satisfied: zstandard>=0.23.0 in ./.venv/lib/python3.11/site-packages (from langsmith<1.0.0,>=0.3.45->langchain-core>=0.2.38->langgraph-checkpoint<5.0.0,>=2.1.2->langgraph-checkpoint-postgres) (0.25.0)
+Requirement already satisfied: annotated-types>=0.6.0 in ./.venv/lib/python3.11/site-packages (from pydantic<3.0.0,>=2.7.4->langchain-core>=0.2.38->langgraph-checkpoint<5.0.0,>=2.1.2->langgraph-checkpoint-postgres) (0.7.0)
+Requirement already satisfied: typing-inspection>=0.4.2 in ./.venv/lib/python3.11/site-packages (from pydantic<3.0.0,>=2.7.4->langchain-core>=0.2.38->langgraph-checkpoint<5.0.0,>=2.1.2->langgraph-checkpoint-postgres) (0.4.2)
+Requirement already satisfied: pydantic-core==2.41.5 in ./.venv/lib/python3.11/site-packages (from pydantic<3.0.0,>=2.7.4->langchain-core>=0.2.38->langgraph-checkpoint<5.0.0,>=2.1.2->langgraph-checkpoint-postgres) (2.41.5)
+Requirement already satisfied: certifi in ./.venv/lib/python3.11/site-packages (from httpx<1,>=0.23.0->langsmith<1.0.0,>=0.3.45->langchain-core>=0.2.38->langgraph-checkpoint<5.0.0,>=2.1.2->langgraph-checkpoint-postgres) (2026.2.25)
+Requirement already satisfied: httpcore==1.* in ./.venv/lib/python3.11/site-packages (from httpx<1,>=0.23.0->langsmith<1.0.0,>=0.3.45->langchain-core>=0.2.38->langgraph-checkpoint<5.0.0,>=2.1.2->langgraph-checkpoint-postgres) (1.0.9)
+Requirement already satisfied: anyio in ./.venv/lib/python3.11/site-packages (from httpx<1,>=0.23.0->langsmith<1.0.0,>=0.3.45->langchain-core>=0.2.38->langgraph-checkpoint<5.0.0,>=2.1.2->langgraph-checkpoint-postgres) (4.13.0)
+Requirement already satisfied: idna in ./.venv/lib/python3.11/site-packages (from httpx<1,>=0.23.0->langsmith<1.0.0,>=0.3.45->langchain-core>=0.2.38->langgraph-checkpoint<5.0.0,>=2.1.2->langgraph-checkpoint-postgres) (3.11)
+Requirement already satisfied: h11>=0.16 in ./.venv/lib/python3.11/site-packages (from httpcore==1.*->httpx<1,>=0.23.0->langsmith<1.0.0,>=0.3.45->langchain-core>=0.2.38->langgraph-checkpoint<5.0.0,>=2.1.2->langgraph-checkpoint-postgres) (0.16.0)
+Requirement already satisfied: urllib3<3,>=1.26 in ./.venv/lib/python3.11/site-packages (from requests>=2.0.0->langsmith<1.0.0,>=0.3.45->langchain-core>=0.2.38->langgraph-checkpoint<5.0.0,>=2.1.2->langgraph-checkpoint-postgres) (2.6.3)
+Requirement already satisfied: charset_normalizer<4,>=2 in ./.venv/lib/python3.11/site-packages (from requests>=2.0.0->langsmith<1.0.0,>=0.3.45->langchain-core>=0.2.38->langgraph-checkpoint<5.0.0,>=2.1.2->langgraph-checkpoint-postgres) (3.4.6)
+Installing collected packages: psycopg-pool, psycopg, langgraph-checkpoint-postgres
+Successfully installed langgraph-checkpoint-postgres-3.0.5 psycopg-3.3.3 psycopg-pool-3.3.0

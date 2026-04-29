@@ -1,9 +1,9 @@
-version: '3.8'
+
 
 services:
   postgres:
     image: postgres:16-alpine
-    container_name: finops-postgres1
+    container_name: finops-postgres
     environment:
       POSTGRES_DB: finops_checkpoints
       POSTGRES_USER: finops_user

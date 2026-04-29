@@ -1,13 +1,29 @@
-fastapi>=0.115.12
-uvicorn>=0.38.0
+# ── Core deepagents stack ──────────────────────────────────────────────────
+deepagents>=0.5.0a1
+langgraph>=1.1.2
+langgraph-sdk>=0.3,<0.4
+langchain>=1.2.12
+langchain-core>=1.2.19
+langchain-openai>=0.3
+
+# ── MCP tool integration ───────────────────────────────────────────────────
+langchain-mcp-adapters>=0.1.0
+
+# ── Utilities ─────────────────────────────────────────────────────────────
 python-dotenv>=1.0.0
-langgraph>=1.0.0
-langchain>=1.0.0
-langchain-openai>=0.1.0
-copilotkit>=0.1.83
-ag-ui-langgraph[fastapi]>=0.0.28
 pydantic>=2.0.0,<3.0.0
+
+# ── LangGraph dev server (local runs) ─────────────────────────────────────
+langgraph-cli[inmem]>=0.2
+
+# ── PostgreSQL checkpointer (kept for reference / future FastAPI use) ─────
+# psycopg[binary]>=3.1.0
+# psycopg-pool>=3.1.0
+langgraph-checkpoint-postgres>=2.0.0
+
+# ── Custom routes on langgraph dev ───────────────────────────────────────
+# langgraph dev supports A2A natively at POST /a2a/{assistant_id}
+# Custom routes are mounted via "http.app" in langgraph.json
+fastapi>=0.115.0
 psycopg[binary]>=3.1.0
 psycopg-pool>=3.1.0
-langgraph-checkpoint-postgres>=2.0.0
-langchain-mcp-adapters>=0.1.0

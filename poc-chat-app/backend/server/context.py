@@ -1,20 +1,27 @@
+"""Shared per-process server state.
+
+Holds long-lived resources (postgres pool, compiled agent graph, checkpointer)
+created at FastAPI startup and reused across requests. Routes pull this from
+`request.app.state.server_state`.
+"""
+
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any, Optional
 
-from fastapi import Request
-from psycopg_pool import AsyncConnectionPool
+from fastapi import HTTPException, Request
 
 
-@dataclass(slots=True)
+@dataclass
 class ServerState:
-    """Shared resources initialised during FastAPI startup."""
     checkpointer: Any
-    agent: Any
-    db_pool: Optional[AsyncConnectionPool] = None
+    agent: Any                              # CompiledStateGraph
+    db_pool: Optional[Any] = None           # psycopg_pool.AsyncConnectionPool
 
 
 def get_server_state(request: Request) -> ServerState:
-    """Retrieve ServerState from the FastAPI app context."""
-    return request.app.state.server_state
+    state: ServerState | None = getattr(request.app.state, "server_state", None)
+    if state is None:
+        raise HTTPException(status_code=503, detail="Server state not initialised")
+    return state

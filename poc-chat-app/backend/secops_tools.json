@@ -1,0 +1,252 @@
+[
+  {
+    "name": "nmap_scan",
+    "description": "\nExecute an enhanced Nmap scan against a target with real-time logging.\n\nArgs:\n    target: The IP address or hostname to scan\n    scan_type: Scan type (e.g., -sV for version detection, -sC for scripts)\n    ports: Comma-separated list of ports or port ranges\n    additional_args: Additional Nmap arguments\n\nReturns:\n    Scan results with enhanced telemetry\n",
+    "args": {}
+  },
+  {
+    "name": "gobuster_scan",
+    "description": "\nExecute Gobuster to find directories, DNS subdomains, or virtual hosts with enhanced logging.\n\nArgs:\n    url: The target URL\n    mode: Scan mode (dir, dns, fuzz, vhost)\n    wordlist: Path to wordlist file\n    additional_args: Additional Gobuster arguments\n\nReturns:\n    Scan results with enhanced telemetry\n",
+    "args": {}
+  },
+  {
+    "name": "nuclei_scan",
+    "description": "\nExecute Nuclei vulnerability scanner with enhanced logging and real-time progress.\n\nArgs:\n    target: The target URL or IP\n    severity: Filter by severity (critical,high,medium,low,info)\n    tags: Filter by tags (e.g. cve,rce,lfi)\n    template: Custom template path\n    additional_args: Additional Nuclei arguments\n\nReturns:\n    Scan results with discovered vulnerabilities and telemetry\n",
+    "args": {}
+  },
+  {
+    "name": "prowler_scan",
+    "description": "\nExecute Prowler for comprehensive cloud security assessment.\n\nArgs:\n    provider: Cloud provider (aws, azure, gcp)\n    profile: AWS profile to use\n    region: Specific region to scan\n    checks: Specific checks to run\n    output_dir: Directory to save results\n    output_format: Output format (json, csv, html)\n    additional_args: Additional Prowler arguments\n\nReturns:\n    Cloud security assessment results\n",
+    "args": {}
+  },
+  {
+    "name": "trivy_scan",
+    "description": "\nExecute Trivy for container and filesystem vulnerability scanning.\n\nArgs:\n    scan_type: Type of scan (image, fs, repo, config)\n    target: Target to scan (image name, directory, repository)\n    output_format: Output format (json, table, sarif)\n    severity: Severity filter (UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL)\n    output_file: File to save results\n    additional_args: Additional Trivy arguments\n\nReturns:\n    Vulnerability scan results\n",
+    "args": {}
+  },
+  {
+    "name": "scout_suite_assessment",
+    "description": "\nExecute Scout Suite for multi-cloud security assessment.\n\nArgs:\n    provider: Cloud provider (aws, azure, gcp, aliyun, oci)\n    profile: AWS profile to use\n    report_dir: Directory to save reports\n    services: Specific services to assess\n    exceptions: Exceptions file path\n    additional_args: Additional Scout Suite arguments\n\nReturns:\n    Multi-cloud security assessment results\n",
+    "args": {}
+  },
+  {
+    "name": "cloudmapper_analysis",
+    "description": "\nExecute CloudMapper for AWS network visualization and security analysis.\n\nArgs:\n    action: Action to perform (collect, prepare, webserver, find_admins, etc.)\n    account: AWS account to analyze\n    config: Configuration file path\n    additional_args: Additional CloudMapper arguments\n\nReturns:\n    AWS network visualization and security analysis results\n",
+    "args": {}
+  },
+  {
+    "name": "pacu_exploitation",
+    "description": "\nExecute Pacu for AWS exploitation framework.\n\nArgs:\n    session_name: Pacu session name\n    modules: Comma-separated list of modules to run\n    data_services: Data services to enumerate\n    regions: AWS regions to target\n    additional_args: Additional Pacu arguments\n\nReturns:\n    AWS exploitation framework results\n",
+    "args": {}
+  },
+  {
+    "name": "kube_hunter_scan",
+    "description": "\nExecute kube-hunter for Kubernetes penetration testing.\n\nArgs:\n    target: Specific target to scan\n    remote: Remote target to scan\n    cidr: CIDR range to scan\n    interface: Network interface to scan\n    active: Enable active hunting (potentially harmful)\n    report: Report format (json, yaml)\n    additional_args: Additional kube-hunter arguments\n\nReturns:\n    Kubernetes penetration testing results\n",
+    "args": {}
+  },
+  {
+    "name": "kube_bench_cis",
+    "description": "\nExecute kube-bench for CIS Kubernetes benchmark checks.\n\nArgs:\n    targets: Targets to check (master, node, etcd, policies)\n    version: Kubernetes version\n    config_dir: Configuration directory\n    output_format: Output format (json, yaml)\n    additional_args: Additional kube-bench arguments\n\nReturns:\n    CIS Kubernetes benchmark results\n",
+    "args": {}
+  },
+  {
+    "name": "docker_bench_security_scan",
+    "description": "\nExecute Docker Bench for Security for Docker security assessment.\n\nArgs:\n    checks: Specific checks to run\n    exclude: Checks to exclude\n    output_file: Output file path\n    additional_args: Additional Docker Bench arguments\n\nReturns:\n    Docker security assessment results\n",
+    "args": {}
+  },
+  {
+    "name": "clair_vulnerability_scan",
+    "description": "\nExecute Clair for container vulnerability analysis.\n\nArgs:\n    image: Container image to scan\n    config: Clair configuration file\n    output_format: Output format (json, yaml)\n    additional_args: Additional Clair arguments\n\nReturns:\n    Container vulnerability analysis results\n",
+    "args": {}
+  },
+  {
+    "name": "falco_runtime_monitoring",
+    "description": "\nExecute Falco for runtime security monitoring.\n\nArgs:\n    config_file: Falco configuration file\n    rules_file: Custom rules file\n    output_format: Output format (json, text)\n    duration: Monitoring duration in seconds\n    additional_args: Additional Falco arguments\n\nReturns:\n    Runtime security monitoring results\n",
+    "args": {}
+  },
+  {
+    "name": "checkov_iac_scan",
+    "description": "\nExecute Checkov for infrastructure as code security scanning.\n\nArgs:\n    directory: Directory to scan\n    framework: Framework to scan (terraform, cloudformation, kubernetes, etc.)\n    check: Specific check to run\n    skip_check: Check to skip\n    output_format: Output format (json, yaml, cli)\n    additional_args: Additional Checkov arguments\n\nReturns:\n    Infrastructure as code security scanning results\n",
+    "args": {}
+  },
+  {
+    "name": "terrascan_iac_scan",
+    "description": "\nExecute Terrascan for infrastructure as code security scanning.\n\nArgs:\n    scan_type: Type of scan (all, terraform, k8s, etc.)\n    iac_dir: Infrastructure as code directory\n    policy_type: Policy type to use\n    output_format: Output format (json, yaml, xml)\n    severity: Severity filter (high, medium, low)\n    additional_args: Additional Terrascan arguments\n\nReturns:\n    Infrastructure as code security scanning results\n",
+    "args": {}
+  },
+  {
+    "name": "create_file",
+    "description": "\nCreate a file with specified content on the HexStrike server.\n\nArgs:\n    filename: Name of the file to create\n    content: Content to write to the file\n    binary: Whether the content is binary data\n\nReturns:\n    File creation results\n",
+    "args": {}
+  },
+  {
+    "name": "modify_file",
+    "description": "\nModify an existing file on the HexStrike server.\n\nArgs:\n    filename: Name of the file to modify\n    content: Content to write or append\n    append: Whether to append to the file (True) or overwrite (False)\n\nReturns:\n    File modification results\n",
+    "args": {}
+  },
+  {
+    "name": "delete_file",
+    "description": "\nDelete a file or directory on the HexStrike server.\n\nArgs:\n    filename: Name of the file or directory to delete\n\nReturns:\n    File deletion results\n",
+    "args": {}
+  },
+  {
+    "name": "list_files",
+    "description": "\nList files in a directory on the HexStrike server.\n\nArgs:\n    directory: Directory to list (relative to server's base directory)\n\nReturns:\n    Directory listing results\n",
+    "args": {}
+  },
+  {
+    "name": "generate_payload",
+    "description": "\nGenerate large payloads for testing and exploitation.\n\nArgs:\n    payload_type: Type of payload (buffer, cyclic, random)\n    size: Size of the payload in bytes\n    pattern: Pattern to use for buffer payloads\n    filename: Custom filename (auto-generated if empty)\n\nReturns:\n    Payload generation results\n",
+    "args": {}
+  },
+  {
+    "name": "install_python_package",
+    "description": "\nInstall a Python package in a virtual environment on the HexStrike server.\n\nArgs:\n    package: Name of the Python package to install\n    env_name: Name of the virtual environment\n\nReturns:\n    Package installation results\n",
+    "args": {}
+  },
+  {
+    "name": "execute_python_script",
+    "description": "\nExecute a Python script in a virtual environment on the HexStrike server.\n\nArgs:\n    script: Python script content to execute\n    env_name: Name of the virtual environment\n    filename: Custom script filename (auto-generated if empty)\n\nReturns:\n    Script execution results\n",
+    "args": {}
+  },
+  {
+    "name": "dirb_scan",
+    "description": "\nExecute Dirb for directory brute forcing with enhanced logging.\n\nArgs:\n    url: The target URL\n    wordlist: Path to wordlist file\n    additional_args: Additional Dirb arguments\n\nReturns:\n    Scan results with enhanced telemetry\n",
+    "args": {}
+  },
+  {
+    "name": "nikto_scan",
+    "description": "\nExecute Nikto web vulnerability scanner with enhanced logging.\n\nArgs:\n    target: The target URL or IP\n    additional_args: Additional Nikto arguments\n\nReturns:\n    Scan results with discovered vulnerabilities\n",
+    "args": {}
+  },
+  {
+    "name": "sqlmap_scan",
+    "description": "\nExecute SQLMap for SQL injection testing with enhanced logging.\n\nArgs:\n    url: The target URL\n    data: POST data for testing\n    additional_args: Additional SQLMap arguments\n\nReturns:\n    SQL injection test results\n",
+    "args": {}
+  },
+  {
+    "name": "metasploit_run",
+    "description": "\nExecute a Metasploit module with enhanced logging.\n\nArgs:\n    module: The Metasploit module to use\n    options: Dictionary of module options\n\nReturns:\n    Metasploit execution results\n",
+    "args": {}
+  },
+  {
+    "name": "hydra_attack",
+    "description": "\nExecute Hydra for password brute forcing with enhanced logging.\n\nArgs:\n    target: The target IP or hostname\n    service: The service to attack (ssh, ftp, http, etc.)\n    username: Single username to test\n    username_file: File containing usernames\n    password: Single password to test\n    password_file: File containing passwords\n    additional_args: Additional Hydra arguments\n\nReturns:\n    Brute force attack results\n",
+    "args": {}
+  },
+  {
+    "name": "john_crack",
+    "description": "\nExecute John the Ripper for password cracking with enhanced logging.\n\nArgs:\n    hash_file: File containing password hashes\n    wordlist: Wordlist file to use\n    format_type: Hash format type\n    additional_args: Additional John arguments\n\nReturns:\n    Password cracking results\n",
+    "args": {}
+  },
+  {
+    "name": "wpscan_analyze",
+    "description": "\nExecute WPScan for WordPress vulnerability scanning with enhanced logging.\n\nArgs:\n    url: The WordPress site URL\n    additional_args: Additional WPScan arguments\n\nReturns:\n    WordPress vulnerability scan results\n",
+    "args": {}
+  },
+  {
+    "name": "enum4linux_scan",
+    "description": "\nExecute Enum4linux for SMB enumeration with enhanced logging.\n\nArgs:\n    target: The target IP address\n    additional_args: Additional Enum4linux arguments\n\nReturns:\n    SMB enumeration results\n",
+    "args": {}
+  },
+  {
+    "name": "ffuf_scan",
+    "description": "\nExecute FFuf for web fuzzing with enhanced logging.\n\nArgs:\n    url: The target URL\n    wordlist: Wordlist file to use\n    mode: Fuzzing mode (directory, vhost, parameter)\n    match_codes: HTTP status codes to match\n    additional_args: Additional FFuf arguments\n\nReturns:\n    Web fuzzing results\n",
+    "args": {}
+  },
+  {
+    "name": "netexec_scan",
+    "description": "\nExecute NetExec (formerly CrackMapExec) for network enumeration with enhanced logging.\n\nArgs:\n    target: The target IP or network\n    protocol: Protocol to use (smb, ssh, winrm, etc.)\n    username: Username for authentication\n    password: Password for authentication\n    hash_value: Hash for pass-the-hash attacks\n    module: NetExec module to execute\n    additional_args: Additional NetExec arguments\n\nReturns:\n    Network enumeration results\n",
+    "args": {}
+  },
+  {
+    "name": "amass_scan",
+    "description": "\nExecute Amass for subdomain enumeration with enhanced logging.\n\nArgs:\n    domain: The target domain\n    mode: Amass mode (enum, intel, viz)\n    additional_args: Additional Amass arguments\n\nReturns:\n    Subdomain enumeration results\n",
+    "args": {}
+  },
+  {
+    "name": "hashcat_crack",
+    "description": "\nExecute Hashcat for advanced password cracking with enhanced logging.\n\nArgs:\n    hash_file: File containing password hashes\n    hash_type: Hash type number for Hashcat\n    attack_mode: Attack mode (0=dict, 1=combo, 3=mask, etc.)\n    wordlist: Wordlist file for dictionary attacks\n    mask: Mask for mask attacks\n    additional_args: Additional Hashcat arguments\n\nReturns:\n    Password cracking results\n",
+    "args": {}
+  },
+  {
+    "name": "subfinder_scan",
+    "description": "\nExecute Subfinder for passive subdomain enumeration with enhanced logging.\n\nArgs:\n    domain: The target domain\n    silent: Run in silent mode\n    all_sources: Use all sources\n    additional_args: Additional Subfinder arguments\n\nReturns:\n    Passive subdomain enumeration results\n",
+    "args": {}
+  },
+  {
+    "name": "smbmap_scan",
+    "description": "\nExecute SMBMap for SMB share enumeration with enhanced logging.\n\nArgs:\n    target: The target IP address\n    username: Username for authentication\n    password: Password for authentication\n    domain: Domain for authentication\n    additional_args: Additional SMBMap arguments\n\nReturns:\n    SMB share enumeration results\n",
+    "args": {}
+  },
+  {
+    "name": "rustscan_fast_scan",
+    "description": "\nExecute Rustscan for ultra-fast port scanning with enhanced logging.\n\nArgs:\n    target: The target IP address or hostname\n    ports: Specific ports to scan (e.g., \"22,80,443\")\n    ulimit: File descriptor limit\n    batch_size: Batch size for scanning\n    timeout: Timeout in milliseconds\n    scripts: Run Nmap scripts on discovered ports\n    additional_args: Additional Rustscan arguments\n\nReturns:\n    Ultra-fast port scanning results\n",
+    "args": {}
+  },
+  {
+    "name": "masscan_high_speed",
+    "description": "\nExecute Masscan for high-speed Internet-scale port scanning with intelligent rate limiting.\n\nArgs:\n    target: The target IP address or CIDR range\n    ports: Port range to scan\n    rate: Packets per second rate\n    interface: Network interface to use\n    router_mac: Router MAC address\n    source_ip: Source IP address\n    banners: Enable banner grabbing\n    additional_args: Additional Masscan arguments\n\nReturns:\n    High-speed port scanning results with intelligent rate limiting\n",
+    "args": {}
+  },
+  {
+    "name": "nmap_advanced_scan",
+    "description": "\nExecute advanced Nmap scans with custom NSE scripts and optimized timing.\n\nArgs:\n    target: The target IP address or hostname\n    scan_type: Nmap scan type (e.g., -sS, -sT, -sU)\n    ports: Specific ports to scan\n    timing: Timing template (T0-T5)\n    nse_scripts: Custom NSE scripts to run\n    os_detection: Enable OS detection\n    version_detection: Enable version detection\n    aggressive: Enable aggressive scanning\n    stealth: Enable stealth mode\n    additional_args: Additional Nmap arguments\n\nReturns:\n    Advanced Nmap scanning results with custom NSE scripts\n",
+    "args": {}
+  },
+  {
+    "name": "autorecon_comprehensive",
+    "description": "\nExecute AutoRecon for comprehensive automated reconnaissance.\n\nArgs:\n    target: The target IP address or hostname\n    output_dir: Output directory for results\n    port_scans: Port scan configuration\n    service_scans: Service scan configuration\n    heartbeat: Heartbeat interval in seconds\n    timeout: Timeout for individual scans\n    additional_args: Additional AutoRecon arguments\n\nReturns:\n    Comprehensive automated reconnaissance results\n",
+    "args": {}
+  },
+  {
+    "name": "enum4linux_ng_advanced",
+    "description": "\nExecute Enum4linux-ng for advanced SMB enumeration with enhanced logging.\n\nArgs:\n    target: The target IP address\n    username: Username for authentication\n    password: Password for authentication\n    domain: Domain for authentication\n    shares: Enumerate shares\n    users: Enumerate users\n    groups: Enumerate groups\n    policy: Enumerate policies\n    additional_args: Additional Enum4linux-ng arguments\n\nReturns:\n    Advanced SMB enumeration results\n",
+    "args": {}
+  },
+  {
+    "name": "rpcclient_enumeration",
+    "description": "\nExecute rpcclient for RPC enumeration with enhanced logging.\n\nArgs:\n    target: The target IP address\n    username: Username for authentication\n    password: Password for authentication\n    domain: Domain for authentication\n    commands: Semicolon-separated RPC commands\n    additional_args: Additional rpcclient arguments\n\nReturns:\n    RPC enumeration results\n",
+    "args": {}
+  },
+  {
+    "name": "nbtscan_netbios",
+    "description": "\nExecute nbtscan for NetBIOS name scanning with enhanced logging.\n\nArgs:\n    target: The target IP address or range\n    verbose: Enable verbose output\n    timeout: Timeout in seconds\n    additional_args: Additional nbtscan arguments\n\nReturns:\n    NetBIOS name scanning results\n",
+    "args": {}
+  },
+  {
+    "name": "arp_scan_discovery",
+    "description": "\nExecute arp-scan for network discovery with enhanced logging.\n\nArgs:\n    target: The target IP range (if not using local_network)\n    interface: Network interface to use\n    local_network: Scan local network\n    timeout: Timeout in milliseconds\n    retry: Number of retries\n    additional_args: Additional arp-scan arguments\n\nReturns:\n    Network discovery results via ARP scanning\n",
+    "args": {}
+  },
+  {
+    "name": "responder_credential_harvest",
+    "description": "\nExecute Responder for credential harvesting with enhanced logging.\n\nArgs:\n    interface: Network interface to use\n    analyze: Analyze mode only\n    wpad: Enable WPAD rogue proxy\n    force_wpad_auth: Force WPAD authentication\n    fingerprint: Fingerprint mode\n    duration: Duration to run in seconds\n    additional_args: Additional Responder arguments\n\nReturns:\n    Credential harvesting results\n",
+    "args": {}
+  },
+  {
+    "name": "volatility_analyze",
+    "description": "\nExecute Volatility for memory forensics analysis with enhanced logging.\n\nArgs:\n    memory_file: Path to memory dump file\n    plugin: Volatility plugin to use\n    profile: Memory profile to use\n    additional_args: Additional Volatility arguments\n\nReturns:\n    Memory forensics analysis results\n",
+    "args": {}
+  },
+  {
+    "name": "msfvenom_generate",
+    "description": "\nExecute MSFVenom for payload generation with enhanced logging.\n\nArgs:\n    payload: The payload to generate\n    format_type: Output format (exe, elf, raw, etc.)\n    output_file: Output file path\n    encoder: Encoder to use\n    iterations: Number of encoding iterations\n    additional_args: Additional MSFVenom arguments\n\nReturns:\n    Payload generation results\n",
+    "args": {}
+  },
+  {
+    "name": "gdb_analyze",
+    "description": "\nExecute GDB for binary analysis and debugging with enhanced logging.\n\nArgs:\n    binary: Path to the binary file\n    commands: GDB commands to execute\n    script_file: Path to GDB script file\n    additional_args: Additional GDB arguments\n\nReturns:\n    Binary analysis results\n",
+    "args": {}
+  },
+  {
+    "name": "radare2_analyze",
+    "description": "\nExecute Radare2 for binary analysis and reverse engineering with enhanced logging.\n\nArgs:\n    binary: Path to the binary file\n    commands: Radare2 commands to execute\n    additional_args: Additional Radare2 arguments\n\nReturns:\n    Binary analysis results\n",
+    "args": {}
+  },
+  {
+    "name": "binwalk_analyze",
+    "description": "\nExecute Binwalk for firmware and file analysis with enhanced logging.\n\nArgs:\n    file_path: Path to the file to analyze\n    extract: Whether to extract discovered files\n    additional_args: Additional Binwalk arguments\n\nReturns:\n    Firmware analysis results\n",
+    "args": {}
+  }
+]
