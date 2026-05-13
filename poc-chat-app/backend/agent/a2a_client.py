@@ -24,7 +24,7 @@ import uuid
 
 import httpx
 
-A2A_URL = os.environ.get("A2A_URL", "http://localhost:8000/a2a/")
+A2A_URL = os.environ.get("A2A_URL", "http://localhost:10000")
 
 
 # ── helpers ───────────────────────────────────────────────────────────────────

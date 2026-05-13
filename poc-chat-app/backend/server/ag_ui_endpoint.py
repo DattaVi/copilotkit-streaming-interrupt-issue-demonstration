@@ -36,6 +36,8 @@ from ag_ui_langgraph.utils import langchain_messages_to_agui
 
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 
+from agent.finops_agent import StepLogger
+
 logger = logging.getLogger(__name__)
 
 
@@ -67,7 +69,9 @@ def _stream_run(agent: LangGraphAgent, input_data: RunAgentInput, request: Reque
         )
 
         try:
-            config = {"configurable": {"thread_id": thread_id}} if thread_id else {}
+            config: dict = {"callbacks": [StepLogger(run_id, prefix="SUPERVISOR")]}
+            if thread_id:
+                config["configurable"] = {"thread_id": thread_id}
             current_message_id: str | None = None
 
             # stream_mode="messages" yields (message_chunk, metadata) tuples
@@ -76,27 +80,43 @@ def _stream_run(agent: LangGraphAgent, input_data: RunAgentInput, request: Reque
                 config=config,
                 stream_mode="messages",
             ):
-                content = getattr(chunk, "content", None)
                 chunk_type = type(chunk).__name__
+                if chunk_type not in ("AIMessageChunk", "AIMessage"):
+                    continue
 
-                # Only stream AI message chunks with text content
-                if chunk_type in ("AIMessageChunk", "AIMessage") and content:
-                    if current_message_id is None:
-                        current_message_id = str(uuid.uuid4())
-                        yield encoder.encode(
-                            TextMessageStartEvent(
-                                type=EventType.TEXT_MESSAGE_START,
-                                message_id=current_message_id,
-                                role="assistant",
-                            )
-                        )
+                # Bedrock / Anthropic Converse returns content as a list of
+                # blocks like [{'type': 'text', 'text': 'Hey', 'index': 0}].
+                # Older OpenAI-style chunks return a plain string. Normalise.
+                raw = getattr(chunk, "content", None)
+                if isinstance(raw, str):
+                    text = raw
+                elif isinstance(raw, list):
+                    text = "".join(
+                        b.get("text", "") for b in raw
+                        if isinstance(b, dict) and b.get("type") == "text"
+                    )
+                else:
+                    text = ""
+
+                if not text:
+                    continue
+
+                if current_message_id is None:
+                    current_message_id = str(uuid.uuid4())
                     yield encoder.encode(
-                        TextMessageContentEvent(
-                            type=EventType.TEXT_MESSAGE_CONTENT,
+                        TextMessageStartEvent(
+                            type=EventType.TEXT_MESSAGE_START,
                             message_id=current_message_id,
-                            delta=content,
+                            role="assistant",
                         )
                     )
+                yield encoder.encode(
+                    TextMessageContentEvent(
+                        type=EventType.TEXT_MESSAGE_CONTENT,
+                        message_id=current_message_id,
+                        delta=text,
+                    )
+                )
 
             if current_message_id is not None:
                 yield encoder.encode(

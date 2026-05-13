@@ -1,13 +1,33 @@
 [
   {
+    "name": "tags",
+    "type": "StructuredTool",
+    "description": "List the tags used to group this server's tools.\n\nUse this FIRST and only when you want a high-level map of what\ncategories of tools are available (e.g. \"security\", \"storage\",\n\"network\", \"findings\", \"audit\", \"discovery\", \"cache\"). It returns\ntag names and counts \u2014 not tool names or schemas.\n\nFor most tasks, skip straight to `search` with a natural-language\nquery \u2014 it is more reliable than picking by tag.",
+    "args": {
+      "additionalProperties": false,
+      "properties": {
+        "detail": {
+          "default": "brief",
+          "description": "'brief' = tag names with tool counts (cheapest). 'full' = each tag with its tools listed.",
+          "enum": [
+            "brief",
+            "full"
+          ],
+          "type": "string"
+        }
+      },
+      "type": "object"
+    }
+  },
+  {
     "name": "search",
     "type": "StructuredTool",
-    "description": "Search for available tools by query.\n\nReturns matching tools ranked by relevance.",
+    "description": "Search the tool catalog by natural-language query, ranked by relevance.\n\nThis is the PRIMARY way to discover tools on this server, and the\nREQUIRED step before calling any tool from `execute`. Returns\nmatching tools with their descriptions (and, at higher detail\nlevels, their parameter schemas).\n\nHow to use:\n- Use a plain-language query that describes the task (e.g.\n  \"check S3 encryption\", \"list AWS resources in region\",\n  \"get GuardDuty findings\", \"network TLS compliance\",\n  \"stored security context\").\n- Walk the detail ladder: `detail=\"brief\"` first to scan names,\n  then `detail=\"detailed\"` for parameter info on the top\n  candidates, then `detail=\"full\"` only if you need the full\n  JSON schema before calling.\n- Prefer multiple small, targeted searches over one broad one.\n- If `search` returns no relevant match, the tool you want does\n  NOT exist on this server. Report that to the user \u2014 do not\n  guess or invent a tool name in `execute`. This server's scope\n  is limited to AWS Well-Architected SECURITY review (no cost,\n  billing, IAM mutation, or general-purpose AWS tools).",
     "args": {
       "additionalProperties": false,
       "properties": {
         "query": {
-          "description": "Search query to find available tools",
+          "description": "Natural-language query describing the task (e.g. 'check S3 encryption', 'GuardDuty findings').",
           "type": "string"
         },
         "tags": {
@@ -23,16 +43,11 @@
             }
           ],
           "default": null,
-          "description": "Filter to tools with any of these tags before searching"
+          "description": "Optional soft filter by tag. Tags on this server are coarse hints \u2014 do NOT rely on them. Prefer the query; if a tag-filtered search returns nothing, retry WITHOUT tags."
         },
         "detail": {
           "default": "brief",
-          "description": "'brief' for names and descriptions, 'detailed' for parameter schemas as markdown, 'full' for complete JSON schemas",
-          "enum": [
-            "brief",
-            "detailed",
-            "full"
-          ],
+          "description": "'brief' = names + one-line descriptions (cheapest; use first). 'detailed' = parameters and types in markdown (use after you've narrowed candidates). 'full' = complete JSON schema (use only when preparing to call a specific tool).",
           "type": "string"
         },
         "limit": {
@@ -45,7 +60,7 @@
             }
           ],
           "default": null,
-          "description": "Maximum number of results to return"
+          "description": "Maximum number of results to return."
         }
       },
       "required": [
@@ -57,12 +72,12 @@
   {
     "name": "get_schema",
     "type": "StructuredTool",
-    "description": "Get parameter schemas for specific tools.\n\nUse after searching to get the detail needed to call a tool.",
+    "description": "Return the parameter schema for one or more tools.\n\nUse this AFTER `search` to get the parameter detail you need to\nwrite the `call_tool(...)` invocation in `execute`. The default\n`\"detailed\"` rendering is usually enough \u2014 only escalate to\n`\"full\"` if you need the complete JSON schema (e.g. for nested\nobject validation).\n\nBehaviour:\n- Tool names that don't exist in the catalog are reported back\n  under \"Tools not found: ...\". If you see that, your tool\n  name is wrong \u2014 re-run `search` instead of guessing again.",
     "args": {
       "additionalProperties": false,
       "properties": {
         "tools": {
-          "description": "List of tool names to get schemas for",
+          "description": "Exact tool names previously returned by `search`. Names are case-sensitive. Do NOT pass guessed or invented names.",
           "items": {
             "type": "string"
           },
@@ -70,12 +85,7 @@
         },
         "detail": {
           "default": "detailed",
-          "description": "'brief' for names and descriptions, 'detailed' for parameter schemas as markdown, 'full' for complete JSON schemas",
-          "enum": [
-            "brief",
-            "detailed",
-            "full"
-          ],
+          "description": "'brief' = names + descriptions only. 'detailed' = compact markdown with parameter names, types, and required markers (default; usually enough to write the call). 'full' = complete JSON schema.",
           "type": "string"
         }
       },
@@ -88,7 +98,7 @@
   {
     "name": "execute",
     "type": "StructuredTool",
-    "description": "Chain `await call_tool(...)` calls in one Python block; prefer returning the final answer from a single block.\nUse `return` to produce output.\nOnly `call_tool(tool_name: str, params: dict) -> Any` is available in scope.",
+    "description": "Run a Python async block that orchestrates one or more tool calls and returns the final result. The ONLY function in scope is `call_tool(tool_name: str, params: dict) -> Any` \u2014 `await` it. Use `return` to produce output.\n\nPrerequisites \u2014 do NOT call this until you have:\n  1. Used `search` to find tool(s) relevant to the task, AND\n  2. Confirmed the exact tool name and required parameters via `search` (detail='detailed' or 'full') or `get_schema`.\nOnly invoke `call_tool` with names you have seen in those discovery results. NEVER guess or invent a tool name. If `search` returns no match for the task, this server does not have that tool \u2014 stop and report that to the user instead of fabricating a call.\n\nSandbox is PYTHON, not JSON or JavaScript:\n  - Use True / False / None (NOT true / false / null).\n  - Dict literals: {\"region\": \"us-east-1\", \"store_in_context\": True}.\n  - Lists use [], strings are quoted.\n  - No imports, no network, no filesystem \u2014 only `call_tool` is available.\n\nPrefer ONE block that chains calls and returns the final answer over many round-trips. Example (after discovering CheckSecurityServices and GetSecurityFindings via `search`):\n```python\nstatus = await call_tool(\"CheckSecurityServices\", {\n    \"region\": \"us-east-1\",\n    \"services\": [\"guardduty\", \"securityhub\"],\n    \"store_in_context\": True,\n})\nenabled = [s for s, v in status[\"service_statuses\"].items() if v.get(\"enabled\")]\nfindings = {}\nfor svc in enabled:\n    findings[svc] = await call_tool(\"GetSecurityFindings\", {\n        \"service\": svc,\n        \"region\": \"us-east-1\",\n        \"max_findings\": 50,\n    })\nreturn {\"enabled\": enabled, \"findings\": findings}\n```",
     "args": {
       "additionalProperties": false,
       "properties": {

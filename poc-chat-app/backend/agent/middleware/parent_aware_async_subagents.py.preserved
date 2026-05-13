@@ -1,0 +1,248 @@
+"""Parent-aware variant of deepagents' AsyncSubAgentMiddleware.
+
+The stock `start_async_task` tool calls `client.runs.create(...)` without a
+`config` kwarg, so subagents never learn who launched them. We need them to
+know, so the `CompletionNotifierMiddleware` on the subagent side can notify
+back.
+
+This subclass replaces just the `start_async_task` tool with one that:
+  1. Reads the supervisor's own thread_id off `runtime.config.configurable`.
+  2. Adds it (plus an assistant_id) into the `config` arg of `runs.create`,
+     so the subagent receives it as `configurable.parent_thread_id` /
+     `configurable.parent_assistant_id` at runtime.
+
+All other tools (`check_async_task`, `update_async_task`, `cancel_async_task`,
+`list_async_tasks`) are reused unchanged from the parent class.
+"""
+
+from __future__ import annotations
+
+import logging
+from datetime import UTC, datetime
+from typing import Annotated, Any
+
+from langchain.tools import ToolRuntime
+from langchain_core.messages import ToolMessage
+from langchain_core.tools import StructuredTool
+from langgraph.types import Command
+
+from deepagents.middleware.async_subagents import (
+    ASYNC_TASK_TOOL_DESCRIPTION,
+    AsyncSubAgent,
+    AsyncSubAgentMiddleware,
+    AsyncTask,
+    _ClientCache,
+    _validate_agent_type,
+)
+
+logger = logging.getLogger(__name__)
+
+
+def _extract_supervisor_thread_id(runtime: ToolRuntime) -> str | None:
+    """Pull the supervisor's own thread_id off its runtime config."""
+    cfg = getattr(runtime, "config", None) or {}
+    configurable = cfg.get("configurable", {}) if isinstance(cfg, dict) else {}
+    return configurable.get("thread_id")
+
+
+def _build_parent_aware_start_tool(
+    agent_map: dict[str, AsyncSubAgent],
+    clients: _ClientCache,
+    tool_description: str,
+    parent_assistant_id: str,
+) -> StructuredTool:
+    """Build a `start_async_task` that forwards parent IDs in `runs.create(config=...)`."""
+
+    async def astart_async_task(
+        description: Annotated[
+            str,
+            "A detailed description of the task for the async subagent to perform.",
+        ],
+        subagent_type: Annotated[
+            str,
+            "The type of async subagent to use. Must be one of the available types listed in the tool description.",
+        ],
+        runtime: ToolRuntime,
+    ) -> str | Command:
+        error = _validate_agent_type(agent_map, subagent_type)
+        if error:
+            logger.warning(f"[A2A:SUP] start_async_task: {error}")
+            return error
+        spec = agent_map[subagent_type]
+        parent_thread_id = _extract_supervisor_thread_id(runtime)
+
+        forwarded_config: dict[str, Any] = {
+            "configurable": {
+                "parent_thread_id": parent_thread_id,
+                "parent_assistant_id": parent_assistant_id,
+            }
+        }
+        logger.info(
+            f"[A2A:SUP] start_async_task → '{subagent_type}' "
+            f"parent_thread={(parent_thread_id or '-')[:8]} "
+            f"parent_assistant='{parent_assistant_id}'"
+        )
+        logger.info(
+            f"[A2A:SUP]   forwarding config={forwarded_config['configurable']}"
+        )
+        logger.info(
+            f"[A2A:SUP]   description={description[:200]}"
+            + ("..." if len(description) > 200 else "")
+        )
+
+        try:
+            client = clients.get_async(subagent_type)
+            thread = await client.threads.create()
+            run = await client.runs.create(
+                thread_id=thread["thread_id"],
+                assistant_id=spec["graph_id"],
+                input={"messages": [{"role": "user", "content": description}]},
+                config=forwarded_config,
+            )
+        except Exception as e:
+            logger.warning(
+                f"[A2A:SUP] failed to launch async subagent '{subagent_type}': {e}"
+            )
+            return f"Failed to launch async subagent '{subagent_type}': {e}"
+
+        task_id = thread["thread_id"]
+        now = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+        task: AsyncTask = {
+            "task_id": task_id,
+            "agent_name": subagent_type,
+            "thread_id": task_id,
+            "run_id": run["run_id"],
+            "status": "running",
+            "created_at": now,
+            "last_checked_at": now,
+            "last_updated_at": now,
+        }
+        logger.info(
+            f"[A2A:SUP]   ✓ launched task={task_id[:8]} run={run['run_id'][:8]} "
+            f"on subagent='{subagent_type}' (parent_thread={(parent_thread_id or '-')[:8]})"
+        )
+        msg = (
+            f"Launched async subagent. task_id: {task_id} "
+            f"(parent_thread_id={parent_thread_id})"
+        )
+        return Command(
+            update={
+                "messages": [ToolMessage(msg, tool_call_id=runtime.tool_call_id)],
+                "async_tasks": {task_id: task},
+            }
+        )
+
+    def start_async_task(
+        description: Annotated[
+            str,
+            "A detailed description of the task for the async subagent to perform.",
+        ],
+        subagent_type: Annotated[
+            str,
+            "The type of async subagent to use. Must be one of the available types listed in the tool description.",
+        ],
+        runtime: ToolRuntime,
+    ) -> str | Command:
+        error = _validate_agent_type(agent_map, subagent_type)
+        if error:
+            return error
+        spec = agent_map[subagent_type]
+        parent_thread_id = _extract_supervisor_thread_id(runtime)
+
+        forwarded_config: dict[str, Any] = {
+            "configurable": {
+                "parent_thread_id": parent_thread_id,
+                "parent_assistant_id": parent_assistant_id,
+            }
+        }
+        logger.info(
+            f"[A2A:SUP] start_async_task (sync) → '{subagent_type}' "
+            f"parent_thread={(parent_thread_id or '-')[:8]} "
+            f"parent_assistant='{parent_assistant_id}'"
+        )
+
+        try:
+            client = clients.get_sync(subagent_type)
+            thread = client.threads.create()
+            run = client.runs.create(
+                thread_id=thread["thread_id"],
+                assistant_id=spec["graph_id"],
+                input={"messages": [{"role": "user", "content": description}]},
+                config=forwarded_config,
+            )
+        except Exception as e:
+            logger.warning(
+                f"[A2A:SUP] failed to launch async subagent '{subagent_type}': {e}"
+            )
+            return f"Failed to launch async subagent '{subagent_type}': {e}"
+
+        task_id = thread["thread_id"]
+        now = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+        task: AsyncTask = {
+            "task_id": task_id,
+            "agent_name": subagent_type,
+            "thread_id": task_id,
+            "run_id": run["run_id"],
+            "status": "running",
+            "created_at": now,
+            "last_checked_at": now,
+            "last_updated_at": now,
+        }
+        msg = (
+            f"Launched async subagent. task_id: {task_id} "
+            f"(parent_thread_id={parent_thread_id})"
+        )
+        return Command(
+            update={
+                "messages": [ToolMessage(msg, tool_call_id=runtime.tool_call_id)],
+                "async_tasks": {task_id: task},
+            }
+        )
+
+    return StructuredTool.from_function(
+        name="start_async_task",
+        func=start_async_task,
+        coroutine=astart_async_task,
+        description=tool_description,
+    )
+
+
+class ParentAwareAsyncSubAgentMiddleware(AsyncSubAgentMiddleware):
+    """Drop-in replacement for deepagents' AsyncSubAgentMiddleware.
+
+    Identical except `start_async_task` forwards `parent_thread_id` /
+    `parent_assistant_id` into the SDK's `runs.create(config=...)` call, so
+    the subagent's `CompletionNotifierMiddleware` knows where to notify.
+    """
+
+    def __init__(
+        self,
+        *,
+        async_subagents: list[AsyncSubAgent],
+        parent_assistant_id: str = "supervisor",
+        system_prompt: str | None = None,
+    ) -> None:
+        kwargs: dict[str, Any] = {"async_subagents": async_subagents}
+        if system_prompt is not None:
+            kwargs["system_prompt"] = system_prompt
+        super().__init__(**kwargs)
+
+        agent_map: dict[str, AsyncSubAgent] = {a["name"]: a for a in async_subagents}
+        clients = _ClientCache(agent_map)
+        agents_desc = "\n".join(
+            f"- {a['name']}: {a['description']}" for a in async_subagents
+        )
+        launch_desc = ASYNC_TASK_TOOL_DESCRIPTION.format(available_agents=agents_desc)
+
+        patched_start = _build_parent_aware_start_tool(
+            agent_map, clients, launch_desc, parent_assistant_id
+        )
+
+        self.tools = [
+            patched_start if t.name == "start_async_task" else t for t in self.tools
+        ]
+        logger.info(
+            f"[A2A:SUP] ParentAwareAsyncSubAgentMiddleware ready: "
+            f"parent_assistant_id={parent_assistant_id!r} "
+            f"tools={[t.name for t in self.tools]}"
+        )

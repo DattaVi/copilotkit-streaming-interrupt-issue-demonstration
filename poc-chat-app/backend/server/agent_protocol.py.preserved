@@ -1,0 +1,546 @@
+"""Generic Agent Protocol router — usable for any compiled graph or graph factory.
+
+Refactored out of the old finops_agent.py so we can mount Agent Protocol routes
+for BOTH the supervisor and the finops subagent. Why this matters:
+
+- The completion notifier (subagent side) calls back via the LangGraph SDK to
+  notify the supervisor. The SDK targets `/threads`, `/threads/{id}/runs`, etc.
+  on the supervisor's URL. So the supervisor must expose those routes too.
+- We namespace each agent with a URL prefix (`/supervisor`, `/finops`) and an
+  `assistant_id` column on `agent_threads` so they don't trip over each other.
+
+Endpoints exposed (each prefixed by the caller-supplied `prefix`):
+  GET  /threads/ok                                  health
+  POST /threads                                     create thread
+  POST /threads/{thread_id}/runs                    start run (interrupt-aware)
+  GET  /threads/{thread_id}/runs/{run_id}           poll run status
+  GET  /threads/{thread_id}                         fetch thread state
+  POST /threads/{thread_id}/runs/{run_id}/cancel    cancel a run
+
+The router accepts either:
+  - a compiled `CompiledStateGraph` (used by the supervisor), or
+  - an `@asynccontextmanager` graph factory (used by finops, mirroring upstream
+    `async-deep-agents/researcher.py:graph` pattern).
+
+The executor passes `config={"configurable": {parent_thread_id, parent_assistant_id, ...}}`
+into both ainvoke calls and the graph factory so the completion notifier sees
+parent IDs at hook time.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import inspect
+import json
+import logging
+import uuid
+from contextlib import nullcontext
+from datetime import UTC, datetime
+from typing import Any
+
+from fastapi import APIRouter, HTTPException, Request
+from langchain_core.messages import HumanMessage
+
+logger = logging.getLogger(__name__)
+
+
+def _short(text: Any, n: int = 200) -> str:
+    s = text if isinstance(text, str) else json.dumps(text, default=str)
+    s = s.replace("\n", " ")
+    return s if len(s) <= n else s[: n - 3] + "..."
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+#  Module-level state, keyed by assistant_id, so multiple routers can coexist.
+# ──────────────────────────────────────────────────────────────────────────────
+
+_pools: dict[str, Any] = {}                          # assistant_id → connection pool
+_graphs: dict[str, Any] = {}                         # assistant_id → graph or factory
+_running: dict[str, asyncio.Task] = {}               # run_id → in-flight task
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+#  Schema migration — ONE shared pair of tables, namespaced by assistant_id.
+# ──────────────────────────────────────────────────────────────────────────────
+
+async def migrate(pool) -> None:
+    """Create / upgrade agent_threads + agent_runs. Idempotent.
+
+    Adds an `assistant_id` column to agent_threads if missing (default
+    'finops_agent' so existing rows still resolve correctly).
+    """
+    async with pool.connection() as conn:
+        async with conn.cursor() as cur:
+            await cur.execute(
+                """
+                CREATE TABLE IF NOT EXISTS agent_threads (
+                    thread_id    TEXT PRIMARY KEY,
+                    assistant_id TEXT NOT NULL DEFAULT 'finops_agent',
+                    created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                    messages     JSONB NOT NULL DEFAULT '[]',
+                    values_      JSONB NOT NULL DEFAULT '{}'
+                )
+                """
+            )
+            await cur.execute(
+                """
+                ALTER TABLE agent_threads
+                ADD COLUMN IF NOT EXISTS assistant_id TEXT NOT NULL DEFAULT 'finops_agent'
+                """
+            )
+            await cur.execute(
+                """
+                CREATE TABLE IF NOT EXISTS agent_runs (
+                    run_id        TEXT PRIMARY KEY,
+                    thread_id     TEXT NOT NULL,
+                    assistant_id  TEXT NOT NULL,
+                    status        TEXT NOT NULL DEFAULT 'pending',
+                    created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                    error         TEXT
+                )
+                """
+            )
+            await cur.execute(
+                "CREATE INDEX IF NOT EXISTS agent_runs_thread_idx ON agent_runs(thread_id)"
+            )
+            await cur.execute(
+                "CREATE INDEX IF NOT EXISTS agent_threads_assistant_idx ON agent_threads(assistant_id)"
+            )
+            await cur.execute(
+                """
+                UPDATE agent_runs
+                SET status = 'error', error = 'server restarted'
+                WHERE status IN ('pending', 'running')
+                """
+            )
+    logger.info("[PROTO] schema migrated; stale runs swept")
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+#  DB helpers
+# ──────────────────────────────────────────────────────────────────────────────
+
+async def _get_thread(pool, assistant_id: str, thread_id: str) -> dict[str, Any] | None:
+    async with pool.connection() as conn:
+        async with conn.cursor() as cur:
+            await cur.execute(
+                "SELECT thread_id, assistant_id, created_at, messages, values_ "
+                "FROM agent_threads WHERE thread_id = %s AND assistant_id = %s",
+                (thread_id, assistant_id),
+            )
+            row = await cur.fetchone()
+    if not row:
+        return None
+    return {
+        "thread_id": row["thread_id"],
+        "assistant_id": row["assistant_id"],
+        "created_at": row["created_at"].isoformat(),
+        "messages": row["messages"]
+        if isinstance(row["messages"], list)
+        else json.loads(row["messages"] or "[]"),
+        "values": row["values_"]
+        if isinstance(row["values_"], dict)
+        else json.loads(row["values_"] or "{}"),
+    }
+
+
+async def _get_run(pool, run_id: str) -> dict[str, Any] | None:
+    async with pool.connection() as conn:
+        async with conn.cursor() as cur:
+            await cur.execute(
+                "SELECT run_id, thread_id, assistant_id, status, created_at, error "
+                "FROM agent_runs WHERE run_id = %s",
+                (run_id,),
+            )
+            row = await cur.fetchone()
+    if not row:
+        return None
+    return {
+        "run_id": row["run_id"],
+        "thread_id": row["thread_id"],
+        "assistant_id": row["assistant_id"],
+        "status": row["status"],
+        "created_at": row["created_at"].isoformat() if row.get("created_at") else None,
+        "error": row.get("error"),
+    }
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+#  Run executor
+# ──────────────────────────────────────────────────────────────────────────────
+
+async def _execute_run(
+    *,
+    assistant_id: str,
+    tag: str,                                # log tag, e.g. "A2A:FIN" / "A2A:SUP"
+    run_id: str,
+    thread_id: str,
+    user_message: str,
+    parent_thread_id: str | None,
+    parent_assistant_id: str | None,
+) -> None:
+    """Invoke the graph and persist results. Fire-and-forget asyncio task."""
+    pool = _pools[assistant_id]
+    graph_or_factory = _graphs[assistant_id]
+    short_run, short_thread = run_id[:8], thread_id[:8]
+    short_parent = (parent_thread_id or "-")[:8]
+    started = datetime.now(UTC)
+
+    logger.info(
+        f"[{tag}] ▶ EXECUTE run={short_run} thread={short_thread} "
+        f"assistant={assistant_id} parent_thread={short_parent} "
+        f"parent_assistant={parent_assistant_id!r} "
+        f"prompt={_short(user_message, 160)}"
+    )
+    try:
+        async with pool.connection() as conn:
+            async with conn.cursor() as cur:
+                await cur.execute(
+                    "UPDATE agent_runs SET status='running' WHERE run_id=%s",
+                    (run_id,),
+                )
+        logger.info(f"[{tag}]   run={short_run} status: pending → running")
+
+        # Per-run config — parent IDs flow into the graph factory and into
+        # runtime.config so middleware hooks can see them.
+        run_config = {
+            "configurable": {
+                "thread_id": thread_id,
+                "parent_thread_id": parent_thread_id,
+                "parent_assistant_id": parent_assistant_id,
+            },
+        }
+
+        logger.info(
+            f"[{tag}]   run={short_run} runtime config: "
+            f"thread_id={short_thread} parent_thread={short_parent} "
+            f"parent_assistant={parent_assistant_id!r}"
+        )
+
+        # Resolve graph: factory (@asynccontextmanager) or already-compiled.
+        graph_ctx: Any
+        if inspect.isasyncgenfunction(graph_or_factory) or hasattr(
+            graph_or_factory, "__aenter__"
+        ):
+            # `graph_or_factory` is callable that returns an async context manager
+            logger.info(
+                f"[{tag}]   run={short_run} resolving graph via @asynccontextmanager factory"
+            )
+            graph_ctx = graph_or_factory(run_config)
+        elif callable(graph_or_factory) and not hasattr(graph_or_factory, "ainvoke"):
+            # Bare callable — call it, expect it to return a CM
+            graph_ctx = graph_or_factory(run_config)
+        else:
+            # Already a compiled graph
+            logger.info(
+                f"[{tag}]   run={short_run} using pre-compiled graph (no factory)"
+            )
+            graph_ctx = nullcontext(graph_or_factory)
+
+        async with graph_ctx as graph:
+            result = await graph.ainvoke(
+                {"messages": [HumanMessage(user_message)]},
+                config=run_config,
+            )
+
+        all_msgs = result.get("messages", []) if isinstance(result, dict) else []
+        last = all_msgs[-1] if all_msgs else None
+        output = ""
+        if last is not None:
+            output = (
+                last.content
+                if isinstance(last.content, str)
+                else json.dumps(last.content, default=str)
+            )
+        assistant_msg = {"role": "assistant", "content": output}
+        logger.info(
+            f"[{tag}]   run={short_run} agent finished: "
+            f"messages={len(all_msgs)} final={_short(output, 200)}"
+        )
+
+        async with pool.connection() as conn:
+            async with conn.cursor() as cur:
+                await cur.execute(
+                    "SELECT messages FROM agent_threads "
+                    "WHERE thread_id=%s AND assistant_id=%s",
+                    (thread_id, assistant_id),
+                )
+                row = await cur.fetchone()
+                msgs = (
+                    row["messages"]
+                    if isinstance(row["messages"], list)
+                    else json.loads(row["messages"] or "[]")
+                )
+                msgs.append(assistant_msg)
+                await cur.execute(
+                    """
+                    UPDATE agent_threads
+                    SET messages = %s, values_ = %s
+                    WHERE thread_id = %s AND assistant_id = %s
+                    """,
+                    (
+                        json.dumps(msgs),
+                        json.dumps({"messages": msgs}),
+                        thread_id,
+                        assistant_id,
+                    ),
+                )
+                await cur.execute(
+                    "UPDATE agent_runs SET status='success' WHERE run_id=%s",
+                    (run_id,),
+                )
+
+        elapsed = (datetime.now(UTC) - started).total_seconds()
+        logger.info(f"[{tag}] ✓ SUCCESS run={short_run} elapsed={elapsed:.1f}s")
+
+    except asyncio.CancelledError:
+        async with pool.connection() as conn:
+            async with conn.cursor() as cur:
+                await cur.execute(
+                    "UPDATE agent_runs SET status='cancelled' WHERE run_id=%s",
+                    (run_id,),
+                )
+        logger.info(f"[{tag}] ✗ CANCELLED run={short_run}")
+        raise
+    except Exception as exc:
+        logger.exception(f"[{tag}] ✗ ERROR run={short_run}: {exc}")
+        async with pool.connection() as conn:
+            async with conn.cursor() as cur:
+                await cur.execute(
+                    "UPDATE agent_runs SET status='error', error=%s WHERE run_id=%s",
+                    (str(exc), run_id),
+                )
+    finally:
+        _running.pop(run_id, None)
+        logger.info(f"[{tag}]   run={short_run} cleared from in-flight tracker")
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+#  Router factory — call once per agent (supervisor + finops).
+# ──────────────────────────────────────────────────────────────────────────────
+
+def make_agent_protocol_router(
+    *,
+    assistant_id: str,
+    graph: Any,                # compiled graph OR @asynccontextmanager factory
+    pool: Any,
+    prefix: str,
+    log_tag: str,              # short tag for log lines: "A2A:SUP" / "A2A:FIN"
+) -> APIRouter:
+    """Build a FastAPI router exposing the LangGraph SDK's Agent Protocol slice."""
+    _pools[assistant_id] = pool
+    _graphs[assistant_id] = graph
+
+    router = APIRouter(tags=[f"agent-protocol-{assistant_id}"])
+
+    proto_log = f"[PROTO:{log_tag.split(':')[-1]}]"
+
+    @router.get(f"{prefix}/ok")
+    async def health() -> dict[str, bool]:
+        return {"ok": True}
+
+    @router.post(f"{prefix}/threads")
+    async def create_thread() -> dict[str, Any]:
+        logger.info(f"{proto_log} ◀ POST {prefix}/threads (create)")
+        thread_id = str(uuid.uuid4())
+        now = datetime.now(UTC).isoformat()
+        async with pool.connection() as conn:
+            async with conn.cursor() as cur:
+                await cur.execute(
+                    "INSERT INTO agent_threads (thread_id, assistant_id) VALUES (%s, %s)",
+                    (thread_id, assistant_id),
+                )
+        logger.info(
+            f"{proto_log}   created thread={thread_id[:8]} assistant={assistant_id}"
+        )
+        return {
+            "thread_id": thread_id,
+            "assistant_id": assistant_id,
+            "created_at": now,
+            "messages": [],
+            "values": {},
+        }
+
+    @router.post(f"{prefix}/threads/{{thread_id}}/runs")
+    async def create_run(thread_id: str, request: Request) -> dict[str, Any]:
+        short_thread = thread_id[:8]
+        logger.info(
+            f"{proto_log} ◀ POST {prefix}/threads/{short_thread}.../runs "
+            f"(launch run)"
+        )
+        thread = await _get_thread(pool, assistant_id, thread_id)
+        if thread is None:
+            logger.warning(
+                f"{proto_log}   thread={short_thread} not found for "
+                f"assistant={assistant_id} — 404"
+            )
+            raise HTTPException(status_code=404, detail="Thread not found")
+
+        body = await request.json()
+        multitask_strategy = body.get("multitask_strategy")
+
+        # Pull parent IDs from the SDK's `config` envelope.
+        cfg_in = body.get("config") or {}
+        cfg_configurable = (
+            cfg_in.get("configurable") if isinstance(cfg_in, dict) else None
+        )
+        parent_thread_id = (cfg_configurable or {}).get("parent_thread_id")
+        parent_assistant_id = (cfg_configurable or {}).get("parent_assistant_id")
+
+        logger.info(
+            f"{proto_log}   body keys={list(body.keys())} "
+            f"multitask_strategy={multitask_strategy!r} "
+            f"assistant_id_in_body={body.get('assistant_id')!r} "
+            f"parent_thread={(parent_thread_id or '-')[:8]} "
+            f"parent_assistant={parent_assistant_id!r}"
+        )
+
+        if multitask_strategy == "interrupt":
+            async with pool.connection() as conn:
+                async with conn.cursor() as cur:
+                    await cur.execute(
+                        "SELECT run_id FROM agent_runs "
+                        "WHERE thread_id=%s AND status IN ('pending','running')",
+                        (thread_id,),
+                    )
+                    stale = await cur.fetchall()
+                    if stale:
+                        logger.info(
+                            f"{proto_log}   interrupt: cancelling {len(stale)} "
+                            f"in-flight run(s) on thread={short_thread}"
+                        )
+                    for r in stale:
+                        rid = r["run_id"]
+                        task = _running.pop(rid, None)
+                        if task and not task.done():
+                            task.cancel()
+                        await cur.execute(
+                            "UPDATE agent_runs SET status='cancelled' WHERE run_id=%s",
+                            (rid,),
+                        )
+                    await cur.execute(
+                        "UPDATE agent_threads SET values_='{}' "
+                        "WHERE thread_id=%s AND assistant_id=%s",
+                        (thread_id, assistant_id),
+                    )
+
+        messages = (body.get("input") or {}).get("messages") or []
+        user_message = next(
+            (m["content"] for m in messages if m.get("role") == "user"), ""
+        )
+        logger.info(f"{proto_log}   user_message={_short(user_message, 200)}")
+
+        if user_message:
+            async with pool.connection() as conn:
+                async with conn.cursor() as cur:
+                    await cur.execute(
+                        "SELECT messages FROM agent_threads "
+                        "WHERE thread_id=%s AND assistant_id=%s",
+                        (thread_id, assistant_id),
+                    )
+                    row = await cur.fetchone()
+                    existing = (
+                        row["messages"]
+                        if isinstance(row["messages"], list)
+                        else json.loads(row["messages"] or "[]")
+                    )
+                    existing.append({"role": "user", "content": user_message})
+                    await cur.execute(
+                        "UPDATE agent_threads SET messages=%s "
+                        "WHERE thread_id=%s AND assistant_id=%s",
+                        (json.dumps(existing), thread_id, assistant_id),
+                    )
+
+        run_id = str(uuid.uuid4())
+        now = datetime.now(UTC).isoformat()
+        async with pool.connection() as conn:
+            async with conn.cursor() as cur:
+                await cur.execute(
+                    "INSERT INTO agent_runs (run_id, thread_id, assistant_id) "
+                    "VALUES (%s, %s, %s)",
+                    (run_id, thread_id, assistant_id),
+                )
+
+        task = asyncio.create_task(
+            _execute_run(
+                assistant_id=assistant_id,
+                tag=log_tag,
+                run_id=run_id,
+                thread_id=thread_id,
+                user_message=user_message,
+                parent_thread_id=parent_thread_id,
+                parent_assistant_id=parent_assistant_id,
+            )
+        )
+        _running[run_id] = task
+        logger.info(
+            f"{proto_log}   spawned run={run_id[:8]} on thread={short_thread} "
+            f"(in-flight tasks now={len(_running)}); returning pending"
+        )
+
+        return {
+            "run_id": run_id,
+            "thread_id": thread_id,
+            "assistant_id": assistant_id,
+            "status": "pending",
+            "created_at": now,
+            "error": None,
+        }
+
+    @router.get(f"{prefix}/threads/{{thread_id}}/runs/{{run_id}}")
+    async def get_run(thread_id: str, run_id: str) -> dict[str, Any]:
+        run = await _get_run(pool, run_id)
+        if run is None or run["thread_id"] != thread_id or run["assistant_id"] != assistant_id:
+            logger.warning(
+                f"{proto_log} ◀ GET {prefix}/.../runs/{run_id[:8]}... → 404"
+            )
+            raise HTTPException(status_code=404, detail="Run not found")
+        logger.info(
+            f"{proto_log} ◀ GET {prefix}/.../runs/{run_id[:8]}... "
+            f"(check_async_task) → status={run['status']}"
+        )
+        return run
+
+    @router.get(f"{prefix}/threads/{{thread_id}}")
+    async def get_thread(thread_id: str) -> dict[str, Any]:
+        thread = await _get_thread(pool, assistant_id, thread_id)
+        if thread is None:
+            logger.warning(
+                f"{proto_log} ◀ GET {prefix}/threads/{thread_id[:8]}... → 404"
+            )
+            raise HTTPException(status_code=404, detail="Thread not found")
+        msgs = thread.get("messages") or []
+        logger.info(
+            f"{proto_log} ◀ GET {prefix}/threads/{thread_id[:8]}... "
+            f"→ {len(msgs)} message(s)"
+        )
+        return thread
+
+    @router.post(f"{prefix}/threads/{{thread_id}}/runs/{{run_id}}/cancel")
+    async def cancel_run(thread_id: str, run_id: str) -> dict[str, Any]:
+        logger.info(
+            f"{proto_log} ◀ POST cancel run={run_id[:8]}... "
+            f"thread={thread_id[:8]}..."
+        )
+        run = await _get_run(pool, run_id)
+        if run is None or run["thread_id"] != thread_id or run["assistant_id"] != assistant_id:
+            raise HTTPException(status_code=404, detail="Run not found")
+
+        task = _running.pop(run_id, None)
+        if task and not task.done():
+            task.cancel()
+            logger.info(f"{proto_log}   cancelled in-flight asyncio task")
+
+        async with pool.connection() as conn:
+            async with conn.cursor() as cur:
+                await cur.execute(
+                    "UPDATE agent_runs SET status='cancelled' WHERE run_id=%s",
+                    (run_id,),
+                )
+        return {**run, "status": "cancelled"}
+
+    logger.info(
+        f"[PROTO] mounted Agent Protocol router for assistant={assistant_id!r} "
+        f"at prefix={prefix!r}"
+    )
+    return router

@@ -6,6 +6,10 @@ langchain>=1.2.12
 langchain-core>=1.2.19
 langchain-openai>=0.3
 
+# ── AWS Bedrock (Haiku via inference profile + bearer token) ──────────────
+langchain-aws>=0.2
+boto3>=1.39
+
 # ── MCP tool integration ───────────────────────────────────────────────────
 langchain-mcp-adapters>=0.1.0
 
