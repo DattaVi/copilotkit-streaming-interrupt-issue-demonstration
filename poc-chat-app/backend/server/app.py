@@ -39,6 +39,7 @@ from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from psycopg.rows import dict_row
 from psycopg_pool import AsyncConnectionPool
 
+from ag_ui_langgraph import add_langgraph_fastapi_endpoint
 from ag_ui_langgraph.agent import LangGraphAgent
 
 from agent import finops_agent
@@ -49,9 +50,8 @@ from agent.a2a_remote_agents import (
 )
 from agent.supervisor import build_graph
 from server.a2a_endpoint import mount_a2a
-from server.a2a_notify import make_a2a_notify_router
-from server.ag_ui_endpoint import add_copilotkit_endpoint
 from server.context import ServerState
+from server.push_notifications import router as push_notifications_router
 from server.routes.history import router as history_router
 
 load_dotenv()
@@ -101,30 +101,22 @@ async def _startup(app: FastAPI) -> None:
     # Resolve A2A peer agents (empty list if env var unset).
     raw = os.environ.get("A2A_REMOTE_AGENT_URLS", "http://localhost:10000")
     urls = [u.strip() for u in raw.split(",") if u.strip()]
-    connections, cards, agents_block = await resolve_remote_agents(urls, http_client)
-
-    # Push-notification base URL — remotes will POST to
-    # {NOTIFY_BASE}/{sup_thread_id}/{agent_name}. Must be reachable FROM the
-    # remote. For local-dev both-on-same-box, the default works. In prod swap
-    # to a public URL that points at this backend.
-    # NOTE: must NOT live under /a2a — that path is owned by the mounted
-    # A2A Starlette sub-app (mount_a2a below), which greedily intercepts
-    # every /a2a/* request and would 404 our notify routes.
-    notify_base_url = os.environ.get(
-        "A2A_PUSH_NOTIFICATION_BASE_URL",
-        "http://localhost:8000/a2a-notify",
+    push_notification_url = os.environ.get(
+        "A2A_PUSH_NOTIFICATION_URL",
+        "http://localhost:8000/a2a/push-notifications",
+    )
+    connections, cards, agents_block = await resolve_remote_agents(
+        urls,
+        http_client,
+        push_notification_url=push_notification_url,
     )
 
     a2a_tools: list = []
     if cards:
         a2a_tools = [
             make_list_remote_agents_tool(cards),
-            make_send_message_tool(connections, notify_base_url=notify_base_url),
+            make_send_message_tool(connections),
         ]
-        logger.info(
-            f"[A2A:REMOTE] push-notification base URL: {notify_base_url} "
-            f"→ remotes will POST to {notify_base_url}/{{sup_thread_id}}/{{agent_name}}"
-        )
 
     # Compile the supervisor — embeds FinOps as a sync subagent and (if any
     # were resolved) wires in the A2A remote tools + agents-block prompt.
@@ -140,21 +132,16 @@ async def _startup(app: FastAPI) -> None:
         graph=supervisor_graph,
     )
 
-    add_copilotkit_endpoint(
-        app,
-        agents={"supervisor": supervisor_agent},
-        path="/copilotkit",
-    )
+    # Use the prebuilt AG-UI ↔ LangGraph adapter from `ag_ui_langgraph` instead
+    # of our hand-rolled bridge in server/ag_ui_endpoint.py. Registers a single
+    # POST {path} endpoint that handles info / agent/connect / agent/run /
+    # agent/stop per the CopilotKit v2 / AG-UI protocol.
+    add_langgraph_fastapi_endpoint(app, supervisor_agent, path="/copilotkit")
+    logger.info("[AG-UI] mounted prebuilt langgraph endpoint at /copilotkit")
 
     # Mount the A2A server. Lets peer agents reach our supervisor via the
     # A2A protocol (separate from /copilotkit, which is for the browser UI).
     mount_a2a(app, supervisor_graph, path="/a2a", host="localhost", port=8000)
-
-    # Mount the push-notification receiver. Listens at
-    # /a2a-notify/{sup_thread_id}/{agent_name}. (Outside /a2a on purpose —
-    # /a2a/* is owned by the mounted Starlette sub-app above.) On notification
-    # we update state and (for noteworthy statuses) fire a supervisor run.
-    app.include_router(make_a2a_notify_router(supervisor_graph))
 
     app.state.server_state = ServerState(
         checkpointer=checkpointer,
@@ -195,6 +182,7 @@ def create_app() -> FastAPI:
     )
 
     app.include_router(history_router, prefix="/api")
+    app.include_router(push_notifications_router)
 
     @app.on_event("startup")
     async def _on_startup() -> None:

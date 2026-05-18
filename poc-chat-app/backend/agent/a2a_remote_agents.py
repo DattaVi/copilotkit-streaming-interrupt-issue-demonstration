@@ -111,9 +111,15 @@ class A2ARemoteSchemaMiddleware(AgentMiddleware):
 class RemoteAgentConnection:
     """Thin wrapper over a2a-sdk's Client for one remote agent."""
 
-    def __init__(self, client_factory: ClientFactory, agent_card: AgentCard) -> None:
+    def __init__(
+        self,
+        client_factory: ClientFactory,
+        agent_card: AgentCard,
+        push_notification_url: str | None = None,
+    ) -> None:
         self.card: AgentCard = agent_card
         self.client: Client = client_factory.create(agent_card)
+        self.push_notification_url = push_notification_url
 
     @staticmethod
     def _is_terminal_or_interrupted(task: Task) -> bool:
@@ -125,29 +131,27 @@ class RemoteAgentConnection:
             TaskState.unknown,
         )
 
-    async def send_message(
-        self,
-        message: Message,
-        *,
-        push_config: PushNotificationConfig | None = None,
-    ) -> Task | Message | None:
-        """Send a message, drain the event stream, return the final Task or Message.
+    def _message_send_configuration(self) -> MessageSendConfiguration | None:
+        if not self.push_notification_url:
+            return None
 
-        If `push_config` is provided, it's threaded into the request as
-        `MessageSendConfiguration.push_notification_config` so the remote
-        registers our callback URL for this task. Subsequent task progress
-        will POST to that URL (handled by `server/a2a_notify.py`).
-        """
-        last_task: Task | None = None
-
-        config = None
-        if push_config is not None:
-            config = MessageSendConfiguration(
-                accepted_output_modes=["text"],
-                push_notification_config=push_config,
+        return MessageSendConfiguration(
+            push_notification_config=PushNotificationConfig(
+                id=str(uuid.uuid4()),
+                url=self.push_notification_url,
+                authentication=PushNotificationAuthenticationInfo(
+                    schemes=["bearer"],
+                ),
             )
+        )
 
-        async for event in self.client.send_message(message, configuration=config):
+    async def send_message(self, message: Message) -> Task | Message | None:
+        """Send a message, drain the event stream, return the final Task or Message."""
+        last_task: Task | None = None
+        async for event in self.client.send_message(
+            message,
+            configuration=self._message_send_configuration(),
+        ):
             # The SDK yields either a Message (sync answer) or a tuple of
             # (Task, optional update event). Mirror upstream's branching.
             if isinstance(event, Message):
@@ -293,18 +297,8 @@ def make_list_remote_agents_tool(cards: dict[str, AgentCard]) -> StructuredTool:
 
 def make_send_message_tool(
     connections: dict[str, RemoteAgentConnection],
-    *,
-    notify_base_url: str | None = None,
 ) -> StructuredTool:
-    """Build the `send_message_to_remote_agent` tool (closes over `connections`).
-
-    Args:
-      connections: name → RemoteAgentConnection.
-      notify_base_url: optional. If set, every outgoing message includes a
-        push-notification config pointing at
-        `{notify_base_url}/{sup_thread_id}/{agent_name}` so the remote can
-        POST status/artifact events back to us (handled by server/a2a_notify.py).
-    """
+    """Build the `send_message_to_remote_agent` tool (closes over `connections`)."""
 
     available_names = sorted(connections.keys())
     desc = (
@@ -359,35 +353,8 @@ def make_send_message_tool(
             task_id=prev_task_id,
         )
 
-        # Build push-notification config if we have a notify_base_url and can
-        # resolve the supervisor's own thread_id from runtime.config. This
-        # tells the remote "POST progress updates to this URL for this task".
-        push_config: PushNotificationConfig | None = None
-        run_cfg = getattr(runtime, "config", None) or {}
-        sup_thread_id = (
-            (run_cfg.get("configurable") or {}).get("thread_id")
-            if isinstance(run_cfg, dict)
-            else None
-        )
-        if notify_base_url and sup_thread_id:
-            notify_url = f"{notify_base_url.rstrip('/')}/{sup_thread_id}/{agent_name}"
-            push_config = PushNotificationConfig(
-                url=notify_url,
-                authentication=PushNotificationAuthenticationInfo(schemes=["bearer"]),
-            )
-            logger.info(
-                f"[A2A:REMOTE]   registering push-notification url={notify_url}"
-            )
-        elif notify_base_url and not sup_thread_id:
-            logger.warning(
-                "[A2A:REMOTE]   no supervisor thread_id in runtime.config — "
-                "skipping push-notification registration for this send"
-            )
-
         try:
-            result = await connections[agent_name].send_message(
-                a2a_msg, push_config=push_config
-            )
+            result = await connections[agent_name].send_message(a2a_msg)
         except Exception as exc:
             logger.exception(f"[A2A:REMOTE]   ✗ send to '{agent_name}' raised: {exc}")
             return f"Remote agent '{agent_name}' raised an error: {exc}"
@@ -438,10 +405,15 @@ async def _resolve_one(
     factory: ClientFactory,
     connections: dict[str, RemoteAgentConnection],
     cards: dict[str, AgentCard],
+    push_notification_url: str | None,
 ) -> None:
     try:
         card = await A2ACardResolver(http_client, url).get_agent_card()
-        connections[card.name] = RemoteAgentConnection(factory, card)
+        connections[card.name] = RemoteAgentConnection(
+            factory,
+            card,
+            push_notification_url=push_notification_url,
+        )
         cards[card.name] = card
         skills = [s.name for s in (card.skills or [])]
         logger.info(
@@ -457,6 +429,8 @@ async def _resolve_one(
 async def resolve_remote_agents(
     urls: list[str],
     http_client: httpx.AsyncClient,
+    *,
+    push_notification_url: str | None = None,
 ) -> tuple[dict[str, RemoteAgentConnection], dict[str, AgentCard], str]:
     """Fetch each agent's card and build a RemoteAgentConnection.
 
@@ -470,6 +444,10 @@ async def resolve_remote_agents(
         return {}, {}, ""
 
     logger.info(f"[A2A:REMOTE] resolving {len(urls)} agent address(es): {urls}")
+    if push_notification_url:
+        logger.info(
+            f"[A2A:REMOTE] push notifications enabled: {push_notification_url}"
+        )
 
     config = ClientConfig(
         httpx_client=http_client,
@@ -485,7 +463,16 @@ async def resolve_remote_agents(
 
     async with asyncio.TaskGroup() as tg:
         for url in urls:
-            tg.create_task(_resolve_one(url, http_client, factory, connections, cards))
+            tg.create_task(
+                _resolve_one(
+                    url,
+                    http_client,
+                    factory,
+                    connections,
+                    cards,
+                    push_notification_url,
+                )
+            )
 
     block = _render_agents_block(cards)
     logger.info(

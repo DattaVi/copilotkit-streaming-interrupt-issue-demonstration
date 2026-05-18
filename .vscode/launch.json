@@ -2,6 +2,37 @@
   "version": "0.2.0",
   "configurations": [
     {
+      "name": "FastAPI: backend (debug)",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "uvicorn",
+      "args": [
+        "main:app",
+        "--host", "0.0.0.0",
+        "--port", "8000"
+      ],
+      "cwd": "${workspaceFolder}/poc-chat-app/backend",
+      "python": "${workspaceFolder}/poc-chat-app/backend/.venv/bin/python",
+      "envFile": "${workspaceFolder}/poc-chat-app/backend/.env",
+      "justMyCode": false,
+      "console": "integratedTerminal"
+    },
+    {
+      "name": "FastAPI: attach (debugpy on :5678)",
+      "type": "debugpy",
+      "request": "attach",
+      "connect": {
+        "host": "localhost",
+        "port": 5678
+      },
+      "pathMappings": [
+        {
+          "localRoot": "${workspaceFolder}/poc-chat-app/backend",
+          "remoteRoot": "${workspaceFolder}/poc-chat-app/backend"
+        }
+      ]
+    },
+    {
       "name": "Attach to langgraph dev",
       "type": "debugpy",
       "request": "attach",
